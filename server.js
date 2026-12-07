@@ -9,7 +9,7 @@ try { process.loadEnvFile(); } catch { /* sem .env: usa variáveis do ambiente *
 
 const PORT = Number(process.env.PORT) || 3000;
 const TOKEN = process.env.SPTRANS_TOKEN;
-const BASE = process.env.OLHOVIVO_BASE || 'http://api.olhovivo.sptrans.com.br/v2.1';
+const BASE = process.env.OLHOVIVO_BASE || 'https://api.olhovivo.sptrans.com.br/v2.1';
 const PUBLIC = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
 
 if (!TOKEN) console.warn('[bustracker] SPTRANS_TOKEN não definido — a API vai recusar as consultas.');
@@ -18,7 +18,7 @@ if (!TOKEN) console.warn('[bustracker] SPTRANS_TOKEN não definido — a API vai
 let cookie = null;
 
 async function autenticar() {
-  const res = await fetch(`${BASE}/Login/Autenticar?token=${encodeURIComponent(TOKEN || '')}`, { method: 'POST' });
+  const res = await fetch(`${BASE}/Login/Autenticar?token=${encodeURIComponent(TOKEN || '')}`, { method: 'POST', body: '' });
   const ok = (await res.text()).trim() === 'true';
   if (!ok) throw httpErro(502, 'Falha ao autenticar na API Olho Vivo (verifique SPTRANS_TOKEN).');
   cookie = (res.headers.getSetCookie?.() || [])
