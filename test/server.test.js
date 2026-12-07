@@ -4,12 +4,14 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 
 let falso, app, base;
+let logins = 0, expirar = false;
 
 before(async () => {
   falso = createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
     const send = (b, s = 200) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(b)); };
     if (u.pathname === '/Login/Autenticar') {
+      logins++;
       res.setHeader('set-cookie', 'apiCredentials=abc; path=/; HttpOnly');
       return send(u.searchParams.get('token') === 'tok');
     }
@@ -19,6 +21,7 @@ before(async () => {
       const sl = Number(u.searchParams.get('sentido'));
       return send([{ cl: 33000 + sl, lc: false, lt: '8000', tl: 10, sl, tp: 'PCA. RAMOS', ts: 'LAPA' }]);
     }
+    if (u.pathname === '/Posicao/Linha' && expirar) { expirar = false; return send(false); }
     if (u.pathname === '/Posicao/Linha') return send({ hr: '14:32', vs: [{ p: 11001, a: true, ta: '2026-12-07T17:31:50Z', py: -23.5, px: -46.6 }] });
     if (u.pathname === '/Parada/BuscarParadasPorLinha') return send([
       { cp: 1, np: 'A', ed: 'Rua A', py: -23.51, px: -46.61 },
@@ -62,4 +65,13 @@ test('serve o app e bloqueia path traversal', async () => {
   assert.equal((await fetch(`${base}/`)).status, 200);
   assert.equal((await fetch(`${base}/healthz`)).status, 200);
   assert.notEqual((await fetch(`${base}/..%2fserver.js`)).status, 200);
+});
+
+test('sessão expirada em silêncio (false) → reautentica e repete', async () => {
+  const antes = logins;
+  expirar = true;
+  const r = await fetch(`${base}/api/onibus?codigo=8000-10&sentido=1`);
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).onibus.length, 1);
+  assert.equal(logins, antes + 1);
 });

@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 try { process.loadEnvFile(); } catch { /* sem .env: usa variáveis do ambiente */ }
 
 const PORT = Number(process.env.PORT) || 3000;
-const TOKEN = process.env.SPTRANS_TOKEN;
+const TOKEN = (process.env.SPTRANS_TOKEN || '').replace(/[\s"']/g, ''); // tira lixo de copiar/colar
+const RENOVA_MS = 10 * 60 * 1000; // a sessão expira em silêncio: renova antes
 const BASE = process.env.OLHOVIVO_BASE || 'https://api.olhovivo.sptrans.com.br/v2.1';
 const PUBLIC = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
 
@@ -16,6 +17,7 @@ if (!TOKEN) console.warn('[bustracker] SPTRANS_TOKEN não definido — a API vai
 
 // ---------- Olho Vivo ----------
 let cookie = null;
+let autenticadoEm = 0;
 
 async function autenticar() {
   const res = await fetch(`${BASE}/Login/Autenticar?token=${encodeURIComponent(TOKEN || '')}`, { method: 'POST', body: '' });
@@ -24,17 +26,20 @@ async function autenticar() {
   cookie = (res.headers.getSetCookie?.() || [])
     .map((c) => c.split(';')[0])
     .join('; ');
+  autenticadoEm = Date.now();
 }
 
 async function ov(path, tentativa = 0) {
-  if (!cookie) await autenticar();
+  if (!cookie || Date.now() - autenticadoEm > RENOVA_MS) await autenticar();
   const res = await fetch(`${BASE}${path}`, { headers: { cookie } });
-  if (res.status === 401 && tentativa === 0) {
+  const dados = res.ok ? await res.json() : null;
+  // sessão expirada aparece como 401 ou como um `false` no lugar dos dados
+  if ((res.status === 401 || dados === false) && tentativa === 0) {
     cookie = null;
     return ov(path, 1);
   }
   if (!res.ok) throw httpErro(502, `Olho Vivo respondeu ${res.status}.`);
-  return res.json();
+  return dados;
 }
 
 function httpErro(status, mensagem) {
