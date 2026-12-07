@@ -1,0 +1,14 @@
+# Deploy em 1 clique no Render (plano free): New + > Blueprint > este repositório.
+services:
+  - type: web
+    name: bustracker
+    runtime: node
+    plan: free
+    buildCommand: "true"
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: SPTRANS_TOKEN
+        sync: false   # definido no painel, nunca no repositório
+      - key: NODE_VERSION
+        value: "22"

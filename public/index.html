@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111111">
+  <meta name="description" content="Onde está o seu ônibus em São Paulo. Simples.">
+  <title>bustracker</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="mapa" aria-label="Mapa"></div>
+
+  <form id="busca" autocomplete="off">
+    <input id="codigo" name="codigo" inputmode="text" autocapitalize="characters" spellcheck="false"
+           placeholder="Linha (ex: 8000-10)" aria-label="Código da linha" required maxlength="12">
+    <div class="sentido" role="radiogroup" aria-label="Sentido">
+      <label><input type="radio" name="sentido" value="1" checked><span>Ida</span></label>
+      <label><input type="radio" name="sentido" value="2"><span>Volta</span></label>
+    </div>
+    <button type="submit" aria-label="Buscar">→</button>
+  </form>
+
+  <section id="info" hidden aria-live="polite">
+    <p id="titulo"></p>
+    <p id="detalhe"></p>
+  </section>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="/app.js"></script>
+</body>
+</html>

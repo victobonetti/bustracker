@@ -1,0 +1,15 @@
+{
+  "name": "bustracker",
+  "version": "1.0.0",
+  "description": "Rastreio minimalista de ônibus de São Paulo via API Olho Vivo (SPTrans).",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20.12"
+  },
+  "license": "MIT"
+}

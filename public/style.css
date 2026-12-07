@@ -1,0 +1,80 @@
+:root {
+  --fg: #111;
+  --bg: #fff;
+  --mute: #777;
+  --line: #e6e6e6;
+  --acc: #111;
+  --gap: 12px;
+  --r: 14px;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--fg);
+  -webkit-tap-highlight-color: transparent;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: var(--bg); }
+
+#mapa { position: fixed; inset: 0; height: 100dvh; z-index: 0; }
+
+/* Busca: topo, largura total no celular */
+#busca {
+  position: fixed; z-index: 10;
+  top: calc(var(--gap) + var(--safe-t)); left: var(--gap); right: var(--gap);
+  display: flex; gap: 6px; padding: 6px;
+  background: var(--bg); border-radius: var(--r);
+  box-shadow: 0 2px 16px rgba(0,0,0,.12);
+}
+#codigo {
+  flex: 1; min-width: 0; height: 44px; padding: 0 10px;
+  border: 0; outline: 0; background: transparent;
+  font: 600 16px/1 inherit; /* 16px evita zoom no iOS */
+  text-transform: uppercase; letter-spacing: .02em;
+}
+#codigo::placeholder { text-transform: none; font-weight: 400; color: var(--mute); }
+
+.sentido { display: flex; background: #f2f2f2; border-radius: 10px; padding: 3px; }
+.sentido input { position: absolute; opacity: 0; pointer-events: none; }
+.sentido span {
+  display: grid; place-items: center; height: 38px; padding: 0 10px;
+  border-radius: 8px; font-size: 14px; color: var(--mute); cursor: pointer; user-select: none;
+}
+.sentido input:checked + span { background: var(--bg); color: var(--fg); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+.sentido input:focus-visible + span { outline: 2px solid var(--acc); }
+
+#busca button {
+  width: 44px; height: 44px; flex: none; border: 0; border-radius: 10px;
+  background: var(--acc); color: #fff; font-size: 20px; cursor: pointer;
+}
+#busca button:disabled { opacity: .5; }
+
+/* Info: cartão inferior, polegar alcança */
+#info {
+  position: fixed; z-index: 10;
+  left: var(--gap); right: var(--gap); bottom: calc(var(--gap) + var(--safe-b));
+  padding: 14px 16px; background: var(--bg); border-radius: var(--r);
+  box-shadow: 0 2px 16px rgba(0,0,0,.12);
+}
+#titulo { font-weight: 600; font-size: 16px; line-height: 1.3; }
+#detalhe { color: var(--mute); font-size: 14px; margin-top: 2px; }
+#info.erro #titulo { color: #c00; }
+
+/* Mapa: base em cinza para o trajeto se destacar */
+.leaflet-tile-pane { filter: grayscale(1) contrast(.9) brightness(1.05); }
+.leaflet-control-attribution { font-size: 10px; }
+.leaflet-bottom { bottom: calc(var(--safe-b)); }
+.leaflet-popup-content { margin: 10px 12px; font: 14px/1.4 system-ui, sans-serif; }
+.leaflet-popup-content b { display: block; }
+.leaflet-popup-content small { color: var(--mute); }
+.onibus {
+  width: 26px; height: 26px; border-radius: 50%;
+  background: var(--acc); color: #fff; border: 2px solid #fff;
+  display: grid; place-items: center; font-size: 13px;
+  box-shadow: 0 1px 4px rgba(0,0,0,.35);
+}
+
+/* Telas maiores: painel compacto à esquerda */
+@media (min-width: 720px) {
+  #busca, #info { right: auto; width: 420px; }
+  #info { bottom: auto; top: calc(var(--gap) * 2 + 56px + var(--safe-t)); }
+}
