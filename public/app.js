@@ -8,7 +8,7 @@
   const campo = $('#codigo');
   const info = $('#info');
 
-  const mapa = L.map('mapa', { zoomControl: false, attributionControl: true }).setView(SP, 12);
+  const mapa = L.map('mapa', { zoomControl: false, attributionControl: true, zoomSnap: 0.25 }).setView(SP, 12);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '© OpenStreetMap · dados SPTrans',
@@ -31,9 +31,9 @@
     info.hidden = false;
   }
 
-  function desenharRota(paradas) {
+  function desenharRota(paradas, rota) {
     camadaRota.clearLayers();
-    const pts = paradas.map((p) => [p.lat, p.lon]);
+    const pts = rota?.length ? rota : paradas.map((p) => [p.lat, p.lon]);
     if (pts.length > 1) L.polyline(pts, { color: '#111', weight: 4, opacity: 0.55 }).addTo(camadaRota);
     for (const p of paradas) {
       const chegadas = p.chegadas.length
@@ -68,7 +68,7 @@
       if (!res.ok) throw new Error(d.erro || 'Erro ao consultar.');
       if (atual?.codigo !== codigo || atual?.sentido !== sentido) return; // trocou no meio
 
-      if (primeira) desenharRota(d.paradas);
+      if (primeira) desenharRota(d.paradas, d.rota);
       desenharOnibus(d.onibus);
 
       const n = d.onibus.length;

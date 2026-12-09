@@ -2,6 +2,9 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { writeFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 let falso, app, base;
 let logins = 0, expirar = false;
@@ -17,9 +20,11 @@ before(async () => {
     }
     if (req.headers.cookie !== 'apiCredentials=abc') return send({ Message: 'Authorization has been denied' }, 401);
     if (u.pathname === '/Linha/BuscarLinhaSentido') {
-      if (u.searchParams.get('termosBusca') !== '8000-10') return send([]);
+      const termo = u.searchParams.get('termosBusca');
       const sl = Number(u.searchParams.get('sentido'));
-      return send([{ cl: 33000 + sl, lc: false, lt: '8000', tl: 10, sl, tp: 'PCA. RAMOS', ts: 'LAPA' }]);
+      if (termo === '8000-10') return send([{ cl: 33000 + sl, lc: false, lt: '8000', tl: 10, sl, tp: 'PCA. RAMOS', ts: 'LAPA' }]);
+      if (termo === '7000-10') return send([{ cl: 44000 + sl, lc: false, lt: '7000', tl: 10, sl, tp: 'X', ts: 'Y' }]);
+      return send([]);
     }
     if (u.pathname === '/Posicao/Linha' && expirar) { expirar = false; return send(false); }
     if (u.pathname === '/Posicao/Linha') return send({ hr: '14:32', vs: [{ p: 11001, a: true, ta: '2026-12-07T17:31:50Z', py: -23.5, px: -46.6 }] });
@@ -33,6 +38,23 @@ before(async () => {
   await new Promise((r) => falso.once('listening', r));
   process.env.OLHOVIVO_BASE = `http://127.0.0.1:${falso.address().port}`;
   process.env.SPTRANS_TOKEN = 'tok';
+  // GTFS mínimo: 8000-10 com dois sentidos (destinos como no GTFS real)
+  const arq = join(mkdtempSync(join(tmpdir(), 'bt-')), 'linhas.json');
+  writeFileSync(arq, JSON.stringify({
+    gerado: 'teste',
+    linhas: {
+      '8000-10': [
+        { destino: 'Pça. Ramos De Azevedo', tracado: '~ylnC~pl{Gn}@n}@', paradas: ['2', '1'] },
+        { destino: 'Term. Lapa', tracado: '~ylnC~pl{Go}@o}@', paradas: ['1', '2', '3'] },
+      ],
+    },
+    paradas: {
+      1: [-23.51, -46.61, 'A', 'Rua A'],
+      2: [-23.52, -46.62, 'B', 'Rua B'],
+      3: [-23.53, -46.63, 'C', 'Rua C'],
+    },
+  }));
+  process.env.GTFS_ARQUIVO = arq;
   const { servidor } = await import('../server.js');
   app = servidor.listen(0);
   await new Promise((r) => app.once('listening', r));
@@ -45,10 +67,13 @@ test('consulta linha e sentido', async () => {
   const r = await fetch(`${base}/api/onibus?codigo=8000-10&sentido=2`);
   assert.equal(r.status, 200);
   const d = await r.json();
-  assert.deepEqual(d.linha, { id: 33002, codigo: '8000-10', sentido: 2, origem: 'LAPA', destino: 'PCA. RAMOS', circular: false });
+  // sentido 2 vai para o terminal secundário (ts = LAPA)
+  assert.deepEqual(d.linha, { id: 33002, codigo: '8000-10', sentido: 2, origem: 'PCA. RAMOS', destino: 'LAPA', circular: false });
   assert.equal(d.onibus.length, 1);
-  assert.equal(d.paradas.length, 2);
+  assert.deepEqual(d.paradas.map((p) => p.nome), ['A', 'B', 'C']);
   assert.deepEqual(d.paradas[1].chegadas, [{ prefixo: 11001, horario: '14:40' }]);
+  assert.equal(d.rota.length, 2);
+  assert.ok(Math.abs(d.rota[0][0] + 23.5) < 0.01);
 });
 
 test('linha inexistente → 404', async () => {
@@ -83,4 +108,20 @@ test('ordena paradas embaralhadas no trajeto', async () => {
   const ids = ordenarParadas(embaralhada).map((p) => p.id);
   const esperado = reta.map((p) => p.id);
   assert.ok(String(ids) === String(esperado) || String(ids) === String([...esperado].reverse()), ids.join());
+});
+
+test('linha fora do GTFS usa as paradas da Olho Vivo, em ordem', async () => {
+  const d = await (await fetch(`${base}/api/onibus?codigo=7000-10&sentido=1`)).json();
+  assert.equal(d.rota, null);
+  assert.deepEqual(d.paradas.map((p) => p.nome), ['A', 'B']);
+  assert.deepEqual(d.paradas[1].chegadas, [{ prefixo: 11001, horario: '14:40' }]);
+});
+
+test('sentido do GTFS escolhido pelas paradas em comum com a Olho Vivo', async () => {
+  const { sentidoGtfs } = await import('../server.js');
+  const sentidos = [{ destino: 'Centro', paradas: ['1', '2'] }, { destino: 'Bairro', paradas: ['3', '4'] }];
+  // paradas em comum vencem o nome do destino
+  assert.equal(sentidoGtfs(sentidos, 'CENTRO', 1, new Set(['3', '4'])).destino, 'Bairro');
+  // sem paradas em comum, usa o destino
+  assert.equal(sentidoGtfs(sentidos, 'BAIRRO', 1, new Set()).destino, 'Bairro');
 });

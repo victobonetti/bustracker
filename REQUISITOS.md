@@ -13,9 +13,9 @@ Fora do escopo: contas de usuário, favoritos, planejamento de viagem, outras ci
 | ID | Requisito |
 |----|-----------|
 | RF01 | O usuário informa o **código da linha** (ex.: `8000-10`; aceita só o número, ex.: `8000`). |
-| RF02 | O usuário escolhe o **sentido**: Ida (1, terminal principal → secundário) ou Volta (2, secundário → principal). |
-| RF03 | O sistema mostra a **rota** da linha no mapa, ligando as paradas na ordem. |
-| RF04 | O sistema mostra as **paradas**; ao tocar numa parada, exibe nome, endereço e as próximas chegadas previstas (até 3). |
+| RF02 | O usuário escolhe o **sentido**: Ida (1) ou Volta (2). O app mostra para onde o sentido vai (`linha → destino`). |
+| RF03 | O sistema mostra a **rota real** da linha no mapa (traçado das ruas, do GTFS da SPTrans). Sem GTFS, liga as paradas na ordem. |
+| RF04 | O sistema mostra **todas as paradas** do sentido, em ordem; ao tocar numa parada, exibe nome, endereço e as próximas chegadas previstas (até 3). |
 | RF05 | O sistema mostra a **posição de cada ônibus** em circulação; ao tocar, exibe prefixo, acessibilidade e horário da última posição. |
 | RF06 | O sistema mostra um resumo: `linha → destino`, quantidade de ônibus e horário da atualização. |
 | RF07 | Posições são **atualizadas automaticamente a cada 15 s**, e ao voltar para a aba. |
@@ -37,6 +37,7 @@ Fora do escopo: contas de usuário, favoritos, planejamento de viagem, outras ci
 | RNF08 | Pronto para deploy: `Dockerfile`, `render.yaml`, endpoint de saúde `/healthz`, porta via `PORT`. |
 | RNF09 | Validação de entrada no servidor e proteção contra *path traversal* nos arquivos estáticos. |
 | RNF10 | Testes automatizados com uma API Olho Vivo falsa (`npm test`), sem rede nem token. |
+| RNF11 | Dados estáticos (traçados e paradas) pré-processados do GTFS em `data/linhas.json` (~3,7 MB, carregado uma vez na memória); atualização com `npm run gtfs`. |
 
 ## Arquitetura
 
@@ -57,6 +58,16 @@ Endpoints da Olho Vivo usados:
 | `GET /Parada/BuscarParadasPorLinha?codigoLinha=` | paradas → traçado da rota |
 | `GET /Previsao/Linha?codigoLinha=` | previsão de chegada por parada |
 
-### Limitação conhecida
-A Olho Vivo não fornece o traçado exato (shape) das ruas; a rota é desenhada ligando as paradas.
-Evolução possível: importar o `shapes.txt` do GTFS da SPTrans.
+### Dados estáticos (GTFS)
+A Olho Vivo não fornece o traçado das ruas e devolve só parte das paradas, fora de ordem.
+O traçado e a lista completa de paradas vêm do GTFS da SPTrans, pré-processado por `scripts/gtfs.js`
+(traçado simplificado com Douglas-Peucker, ~4 m de tolerância, e codificado como polyline).
+Os códigos de parada do GTFS são os mesmos da Olho Vivo, então as previsões encaixam direto.
+
+### Comportamentos da API descobertos na prática
+- **Sentido:** ao contrário da documentação, o sentido 1 vai **para** o terminal principal (`tp`) e o 2 para o secundário (`ts`).
+  Conferido comparando as paradas com previsão de cada sentido com as viagens do GTFS (8000-10, 875A-10, 6450-10, 178L-10, N205-11).
+  O sentido do GTFS é escolhido pelas paradas em comum com a Olho Vivo; se não houver, pelo destino (`trip_headsign`).
+- **Paradas:** `BuscarParadasPorLinha` devolve só algumas paradas e fora de ordem (usado apenas como alternativa ao GTFS).
+- **Chave nova:** demora horas para ser liberada; até lá `Login/Autenticar` responde `false`.
+- **HTTPS:** o login exige `Content-Length` (sem ele, erro 411).

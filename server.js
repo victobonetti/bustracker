@@ -2,6 +2,7 @@
 // Sem dependências. Node >= 20.12.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -12,6 +13,15 @@ const TOKEN = (process.env.SPTRANS_TOKEN || '').replace(/[\s"']/g, ''); // tira 
 const RENOVA_MS = 10 * 60 * 1000; // a sessão expira em silêncio: renova antes
 const BASE = process.env.OLHOVIVO_BASE || 'https://api.olhovivo.sptrans.com.br/v2.1';
 const PUBLIC = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
+
+// Traçado real e paradas em ordem, extraídos do GTFS (scripts/gtfs.js). Opcional.
+let GTFS = { linhas: {}, paradas: {} };
+try {
+  GTFS = JSON.parse(readFileSync(process.env.GTFS_ARQUIVO || new URL('./data/linhas.json', import.meta.url)));
+  console.log(`[bustracker] GTFS de ${GTFS.gerado}: ${Object.keys(GTFS.linhas).length} linhas`);
+} catch {
+  console.warn('[bustracker] data/linhas.json ausente — rotas aproximadas pelas paradas da Olho Vivo.');
+}
 
 if (!TOKEN) console.warn('[bustracker] SPTRANS_TOKEN não definido — a API vai recusar as consultas.');
 
@@ -97,26 +107,73 @@ export function ordenarParadas(paradas) {
   return rota;
 }
 
+function decodificar(str) {
+  const pts = [];
+  let i = 0, lat = 0, lon = 0;
+  const num = () => {
+    let r = 0, sh = 0, b;
+    do { b = str.charCodeAt(i++) - 63; r |= (b & 0x1f) << sh; sh += 5; } while (b >= 0x20);
+    return r & 1 ? ~(r >> 1) : r >> 1;
+  };
+  while (i < str.length) { lat += num(); lon += num(); pts.push([lat / 1e5, lon / 1e5]); }
+  return pts;
+}
+
+const normalizar = (s) =>
+  String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-z0-9]+/g) || [];
+
+// Escolhe o sentido do GTFS que corresponde ao sentido da Olho Vivo:
+// 1º pelas paradas em comum (códigos iguais nas duas fontes), 2º pelo destino (headsign).
+export function sentidoGtfs(sentidos, destino, sl, idsOlhoVivo = new Set()) {
+  if (!sentidos?.length) return null;
+  if (sentidos.length === 1) return sentidos[0];
+  const comuns = sentidos.map((s) => s.paradas.filter((id) => idsOlhoVivo.has(id)).length);
+  if (comuns[0] !== comuns[1]) return comuns[0] > comuns[1] ? sentidos[0] : sentidos[1];
+  const alvo = new Set(normalizar(destino));
+  const nota = sentidos.map((s) => normalizar(s.destino).filter((t) => alvo.has(t)).length);
+  if (nota[0] !== nota[1]) return nota[0] > nota[1] ? sentidos[0] : sentidos[1];
+  return sentidos[sl === 1 ? 0 : 1];
+}
+
 export async function consultar(codigo, sentido) {
   const l = await buscarLinha(codigo, sentido);
   if (!l) throw httpErro(404, 'Linha não encontrada.');
+
+  // Na prática (conferido com as paradas de cada sentido), o sentido 1 vai PARA o
+  // terminal principal (tp) e o 2 para o secundário (ts), ao contrário do que diz a documentação.
+  const destino = l.sl === 1 ? l.tp : l.ts;
+  const origem = l.sl === 1 ? l.ts : l.tp;
 
   const [posicao, paradas, previsao] = await Promise.all([
     ov(`/Posicao/Linha?codigoLinha=${l.cl}`),
     ov(`/Parada/BuscarParadasPorLinha?codigoLinha=${l.cl}`).catch(() => []),
     ov(`/Previsao/Linha?codigoLinha=${l.cl}`).catch(() => ({ ps: [] })),
   ]);
+  const idsOlhoVivo = new Set([
+    ...(Array.isArray(paradas) ? paradas : []).map((p) => String(p.cp)),
+    ...(previsao?.ps || []).map((p) => String(p.cp)),
+  ]);
+  const gtfs = sentidoGtfs(GTFS.linhas[`${l.lt}-${l.tl}`], destino, l.sl, idsOlhoVivo);
 
-  const prev = new Map((previsao?.ps || []).map((p) => [p.cp, p.vs || []]));
-  const ida = l.sl === 1;
+  const prev = new Map((previsao?.ps || []).map((p) => [String(p.cp), p.vs || []]));
+  const chegadas = (id) => (prev.get(String(id)) || []).slice(0, 3).map((v) => ({ prefixo: v.p, horario: v.t }));
+
+  const listaParadas = gtfs
+    ? gtfs.paradas.map((id) => {
+        const [lat, lon, nome, endereco] = GTFS.paradas[id];
+        return { id: Number(id), nome, endereco, lat, lon, chegadas: chegadas(id) };
+      })
+    : ordenarParadas((Array.isArray(paradas) ? paradas : []).map((p) => ({
+        id: p.cp, nome: p.np, endereco: p.ed, lat: p.py, lon: p.px, chegadas: chegadas(p.cp),
+      })));
 
   return {
     linha: {
       id: l.cl,
       codigo: `${l.lt}-${l.tl}`,
       sentido: l.sl,
-      origem: ida ? l.tp : l.ts,
-      destino: ida ? l.ts : l.tp,
+      origem,
+      destino,
       circular: Boolean(l.lc),
     },
     atualizado: posicao?.hr || null,
@@ -127,14 +184,8 @@ export async function consultar(codigo, sentido) {
       lon: v.px,
       visto: v.ta,
     })),
-    paradas: ordenarParadas((Array.isArray(paradas) ? paradas : []).map((p) => ({
-      id: p.cp,
-      nome: p.np,
-      endereco: p.ed,
-      lat: p.py,
-      lon: p.px,
-      chegadas: (prev.get(p.cp) || []).slice(0, 3).map((v) => ({ prefixo: v.p, horario: v.t })),
-    }))),
+    paradas: listaParadas,
+    rota: gtfs ? decodificar(gtfs.tracado) : null,
   };
 }
 

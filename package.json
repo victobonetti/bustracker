@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "gtfs": "node scripts/gtfs.js"
   },
   "engines": {
     "node": ">=20.12"

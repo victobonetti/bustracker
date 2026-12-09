@@ -8,6 +8,7 @@ Requisitos e arquitetura: [REQUISITOS.md](REQUISITOS.md).
 
 ## Token
 Crie uma conta e um aplicativo em <https://www.sptrans.com.br/desenvolvedores/> para obter o token da API Olho Vivo.
+A chave nova leva algumas horas para ser liberada: até lá o login responde `false`.
 
 ## Rodar local
 Requer Node 20.12+.
@@ -22,6 +23,18 @@ npm start              # http://localhost:3000
 
 ```bash
 npm test               # testes com API falsa, sem token
+```
+
+## Atualizar rotas (GTFS)
+O traçado e as paradas de cada linha ficam em `data/linhas.json`, gerado a partir do GTFS da SPTrans
+(baixado com login na área de desenvolvedores). Para atualizar:
+
+```bash
+unzip gtfs.zip -d /tmp/gtfs
+```
+
+```bash
+npm run gtfs -- /tmp/gtfs
 ```
 
 ## Deploy
