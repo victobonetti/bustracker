@@ -17,18 +17,30 @@
   <div id="mapa" aria-label="Mapa"></div>
 
   <form id="busca" autocomplete="off">
-    <input id="codigo" name="codigo" inputmode="text" autocapitalize="characters" spellcheck="false"
-           placeholder="Linha (ex: 8000-10)" aria-label="Código da linha" required maxlength="12">
-    <div class="sentido" role="radiogroup" aria-label="Sentido">
-      <label><input type="radio" name="sentido" value="1" checked><span>Ida</span></label>
-      <label><input type="radio" name="sentido" value="2"><span>Volta</span></label>
+    <div class="linha1">
+      <input id="codigo" name="codigo" inputmode="text" autocapitalize="none" autocorrect="off" spellcheck="false"
+             placeholder="Linha ou destino (ex: 8000, Lapa)" aria-label="Linha" required maxlength="40"
+             role="combobox" aria-autocomplete="list" aria-controls="sugestoes" aria-expanded="false">
+      <button type="submit" aria-label="Buscar">→</button>
     </div>
-    <button type="submit" aria-label="Buscar">→</button>
+    <ul id="sugestoes" role="listbox" hidden></ul>
+    <div class="sentido" role="radiogroup" aria-label="Sentido">
+      <label><input type="radio" name="sentido" value="1" checked><span id="rotulo1">Ida</span></label>
+      <label><input type="radio" name="sentido" value="2"><span id="rotulo2">Volta</span></label>
+    </div>
   </form>
 
   <section id="info" hidden aria-live="polite">
     <p id="titulo"></p>
     <p id="detalhe"></p>
+    <div id="minha" hidden>
+      <div class="minha-topo">
+        <span id="minha-nome"></span>
+        <button id="minha-fechar" type="button" aria-label="Deixar de acompanhar a parada">×</button>
+      </div>
+      <p id="minha-prev"></p>
+    </div>
+    <button id="perto" type="button" hidden>Parada mais próxima de mim</button>
   </section>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"

@@ -19,34 +19,53 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); }
 
 /* Busca: topo, largura total no celular */
 #busca {
-  position: fixed; z-index: 10;
+  position: fixed; z-index: 11;
   top: calc(var(--gap) + var(--safe-t)); left: var(--gap); right: var(--gap);
-  display: flex; gap: 6px; padding: 6px;
+  display: flex; flex-direction: column; gap: 6px; padding: 6px;
   background: var(--bg); border-radius: var(--r);
   box-shadow: 0 2px 16px rgba(0,0,0,.12);
 }
+.linha1 { display: flex; gap: 6px; }
 #codigo {
   flex: 1; min-width: 0; height: 44px; padding: 0 10px;
   border: 0; outline: 0; background: transparent;
   font: 600 16px/1 inherit; /* 16px evita zoom no iOS */
-  text-transform: uppercase; letter-spacing: .02em;
+  letter-spacing: .02em;
 }
-#codigo::placeholder { text-transform: none; font-weight: 400; color: var(--mute); }
+#codigo::placeholder { font-weight: 400; color: var(--mute); }
 
-.sentido { display: flex; background: #f2f2f2; border-radius: 10px; padding: 3px; }
-.sentido input { position: absolute; opacity: 0; pointer-events: none; }
-.sentido span {
-  display: grid; place-items: center; height: 38px; padding: 0 10px;
-  border-radius: 8px; font-size: 14px; color: var(--mute); cursor: pointer; user-select: none;
-}
-.sentido input:checked + span { background: var(--bg); color: var(--fg); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
-.sentido input:focus-visible + span { outline: 2px solid var(--acc); }
-
-#busca button {
+#busca button[type=submit] {
   width: 44px; height: 44px; flex: none; border: 0; border-radius: 10px;
   background: var(--acc); color: #fff; font-size: 20px; cursor: pointer;
 }
 #busca button:disabled { opacity: .5; }
+
+/* Sugestões do autopreencher */
+#sugestoes {
+  list-style: none; padding: 0; margin: 0 -6px; max-height: 50dvh; overflow-y: auto;
+  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+}
+#sugestoes li {
+  display: flex; gap: 10px; align-items: baseline; padding: 12px 16px; cursor: pointer;
+  border-bottom: 1px solid var(--line); font-size: 15px;
+}
+#sugestoes li:last-child { border-bottom: 0; }
+#sugestoes li[aria-selected=true], #sugestoes li:hover { background: #f4f4f4; }
+#sugestoes b { flex: none; min-width: 64px; }
+#sugestoes span { color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Sentido: dois botões com o destino de cada um */
+.sentido { display: flex; background: #f2f2f2; border-radius: 10px; padding: 3px; }
+.sentido label { flex: 1; min-width: 0; }
+.sentido input { position: absolute; opacity: 0; pointer-events: none; }
+.sentido span {
+  display: block; height: 38px; line-height: 38px; padding: 0 10px; text-align: center;
+  border-radius: 8px; font-size: 14px; color: var(--mute); cursor: pointer; user-select: none;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sentido input:checked + span { background: var(--bg); color: var(--fg); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+.sentido input:focus-visible + span { outline: 2px solid var(--acc); }
+.sentido input:disabled + span { opacity: .35; cursor: default; }
 
 /* Info: cartão inferior, polegar alcança */
 #info {
@@ -58,6 +77,18 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); }
 #titulo { font-weight: 600; font-size: 16px; line-height: 1.3; }
 #detalhe { color: var(--mute); font-size: 14px; margin-top: 2px; }
 #info.erro #titulo { color: #c00; }
+
+/* Sua parada: previsão fixa no cartão */
+#minha { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.minha-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; color: var(--mute); }
+#minha-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#minha-fechar { flex: none; width: 32px; height: 32px; margin: -6px -8px -6px 0; border: 0; background: none; font-size: 22px; color: var(--mute); cursor: pointer; }
+#minha-prev { font-size: 22px; font-weight: 600; margin-top: 2px; }
+#minha-prev small { font-size: 14px; font-weight: 400; color: var(--mute); }
+#perto {
+  margin-top: 10px; height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--bg); font: 500 14px inherit; color: var(--fg); cursor: pointer;
+}
 
 /* Mapa: base em cinza para o trajeto se destacar */
 .leaflet-tile-pane { filter: grayscale(1) contrast(.9) brightness(1.05); }
@@ -75,5 +106,5 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); }
 /* Telas maiores: painel compacto à esquerda */
 @media (min-width: 720px) {
   #busca, #info { right: auto; width: 420px; }
-  #info { bottom: auto; top: calc(var(--gap) * 2 + 56px + var(--safe-t)); }
+  #info { bottom: auto; top: calc(var(--gap) * 2 + 104px + var(--safe-t)); }
 }

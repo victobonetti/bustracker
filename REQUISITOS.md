@@ -12,13 +12,15 @@ Fora do escopo: contas de usuário, favoritos, planejamento de viagem, outras ci
 
 | ID | Requisito |
 |----|-----------|
-| RF01 | O usuário informa o **código da linha** (ex.: `8000-10`; aceita só o número, ex.: `8000`). |
-| RF02 | O usuário escolhe o **sentido**: Ida (1) ou Volta (2). O app mostra para onde o sentido vai (`linha → destino`). |
+| RF01 | O usuário informa a linha pelo **código** (`8000-10`, ou só `8000`) ou pelo **nome** (`lapa`, `pça ramos`), com **autopreencher**: sugestões das 1.311 linhas do GTFS enquanto digita (sem acento, por prefixo de palavra). |
+| RF02 | O usuário escolhe o **sentido** pelo destino ("→ Term. Lapa" / "→ Pça. Ramos"); linhas circulares têm um só. |
 | RF03 | O sistema mostra a **rota real** da linha no mapa (traçado das ruas, do GTFS da SPTrans). Sem GTFS, liga as paradas na ordem. |
 | RF04 | O sistema mostra **todas as paradas** do sentido, em ordem; ao tocar numa parada, exibe nome, endereço e as próximas chegadas previstas (até 3), **em minutos** ("em 4 min") e horário. |
 | RF05 | O sistema mostra a **posição de cada ônibus** em circulação; ao tocar, exibe prefixo, acessibilidade, idade da posição e a **próxima parada com o tempo previsto**. |
 | RF05a | Cada ônibus tem uma **seta com a direção** em que está indo (sentido do traçado no ponto onde ele está; fora da rota, pelo deslocamento). |
 | RF05b | Os ônibus **andam pela rua entre as atualizações**: a posição é estimada ao longo do traçado com a velocidade média dos últimos 3 min × 0,6 (calibrado com dados reais: erro ~28% menor que ficar parado no último reporte). |
+| RF05c | **Previsão de chegada em todas as paradas**: usa a da SPTrans quando existe; senão estima pela distância do ônibus até a parada ao longo da rua ÷ velocidade atual da linha (tirada das próprias previsões da SPTrans; marcada com "~"). Conferido contra a SPTrans: erro mediano de ~1 min (6450-10, 178L-10) a ~3,6 min (875A-10, rota longa). |
+| RF05d | **Sua parada**: ao tocar numa parada, ela fica fixa no cartão com os próximos 3 ônibus, atualizando ao vivo; botão "Parada mais próxima de mim" (geolocalização). Fica no endereço (`#8000-10/1/<parada>`). |
 | RF06 | O sistema mostra um resumo: `linha → destino`, quantidade de ônibus e horário da atualização. |
 | RF07 | Posições e previsões são **atualizadas a cada 10 s** (só os dados que mudam, sem reenviar traçado), e ao voltar para a aba. Cada ônibus reporta a cada ~45 s; o servidor guarda cache de 5 s (posições) e 10 s (previsões). |
 | RF08 | Trocar o sentido refaz a consulta sem precisar apertar o botão. |

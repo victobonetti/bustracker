@@ -11,6 +11,7 @@ if (!pasta) {
   process.exit(1);
 }
 const SAIDA = new URL('../data/linhas.json', import.meta.url);
+const SAIDA_BUSCA = new URL('../public/linhas.json', import.meta.url); // autopreencher no app
 const TOLERANCIA = 0.00004; // ~4 m: simplificação do traçado
 
 // CSV com aspas (o GTFS da SPTrans usa vírgulas dentro de campos entre aspas)
@@ -85,7 +86,10 @@ function codificar(pts) {
 }
 
 const viagens = new Map(); // trip_id -> { rota, destino, shape }
-await ler('trips.txt', (t) => viagens.set(t.trip_id, { rota: t.route_id, destino: t.trip_headsign, shape: t.shape_id, paradas: [] }));
+await ler('trips.txt', (t) => viagens.set(t.trip_id, { rota: t.route_id, direcao: Number(t.direction_id) || 0, destino: t.trip_headsign, shape: t.shape_id, paradas: [] }));
+
+const rotas = new Map(); // só ônibus (route_type 3): metrô e CPTM não estão na Olho Vivo
+await ler('routes.txt', (r) => { if (r.route_type === '3') rotas.set(r.route_id, r.route_long_name.trim()); });
 
 const shapesUsados = new Set([...viagens.values()].map((v) => v.shape));
 const shapes = new Map();
@@ -117,11 +121,23 @@ for (const v of viagens.values()) {
   const simples = simplificar(pts, TOLERANCIA);
   pontosAntes += pts.length; pontosDepois += simples.length;
   (linhas[v.rota] ||= []).push({
+    direcao: v.direcao,
     destino: v.destino,
     tracado: codificar(simples),
     paradas: v.paradas.map(([, id]) => id).filter((id) => paradas[id]),
   });
 }
+
+// sentidos em ordem de direction_id: o 0 corresponde ao sentido 1 da Olho Vivo (conferido em várias linhas)
+for (const lista of Object.values(linhas)) lista.sort((a, b) => a.direcao - b.direcao);
+
+// [código, nome, destino do sentido 1, destino do sentido 2]
+const busca = [...rotas]
+  .filter(([id]) => linhas[id])
+  .sort(([a], [b]) => a.localeCompare(b))
+  .map(([id, nome]) => [id, nome, ...linhas[id].map((s) => s.destino)]);
+writeFileSync(SAIDA_BUSCA, JSON.stringify(busca));
+console.log(`${busca.length} linhas de ônibus na busca`);
 
 writeFileSync(SAIDA, JSON.stringify({ gerado: new Date().toISOString().slice(0, 10), linhas, paradas }));
 console.log(`${Object.keys(linhas).length} linhas, ${viagens.size} sentidos, ${Object.keys(paradas).length} paradas`);
