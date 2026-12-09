@@ -71,7 +71,14 @@ test('consulta linha e sentido', async () => {
   assert.deepEqual(d.linha, { id: 33002, codigo: '8000-10', sentido: 2, origem: 'PCA. RAMOS', destino: 'LAPA', circular: false });
   assert.equal(d.onibus.length, 1);
   assert.deepEqual(d.paradas.map((p) => p.nome), ['A', 'B', 'C']);
-  assert.deepEqual(d.paradas[1].chegadas, [{ prefixo: 11001, horario: '14:40' }]);
+  assert.equal(d.paradas[1].chegadas.length, 1);
+  assert.equal(d.paradas[1].chegadas[0].prefixo, '11001');
+  assert.equal(d.paradas[1].chegadas[0].horario, '14:40');
+  assert.equal(typeof d.paradas[1].chegadas[0].minutos, 'number');
+  // próxima parada do ônibus vem da previsão
+  assert.equal(d.onibus[0].proxima.parada, 'B');
+  assert.equal(d.onibus[0].proxima.horario, '14:40');
+  assert.ok(d.agora);
   assert.equal(d.rota.length, 2);
   assert.ok(Math.abs(d.rota[0][0] + 23.5) < 0.01);
 });
@@ -114,7 +121,23 @@ test('linha fora do GTFS usa as paradas da Olho Vivo, em ordem', async () => {
   const d = await (await fetch(`${base}/api/onibus?codigo=7000-10&sentido=1`)).json();
   assert.equal(d.rota, null);
   assert.deepEqual(d.paradas.map((p) => p.nome), ['A', 'B']);
-  assert.deepEqual(d.paradas[1].chegadas, [{ prefixo: 11001, horario: '14:40' }]);
+  assert.equal(d.paradas[1].chegadas[0].horario, '14:40');
+});
+
+test('modo leve: sem traçado, só previsões', async () => {
+  const d = await (await fetch(`${base}/api/onibus?codigo=8000-10&sentido=2&leve=1`)).json();
+  assert.equal(d.rota, undefined);
+  assert.deepEqual(d.paradas.map((p) => p.id), [2]);
+  assert.equal(d.onibus.length, 1);
+});
+
+test('minutos até um horário de São Paulo', async () => {
+  const { minutosAte } = await import('../lib/onibus.js');
+  const agora = new Date('2026-12-09T12:00:00Z'); // 09:00 em São Paulo
+  assert.equal(minutosAte('09:07', agora), 7);
+  assert.equal(minutosAte('08:59', agora), 0); // já passou: 0
+  assert.equal(minutosAte('xx', agora), null);
+  assert.equal(minutosAte('00:05', new Date('2026-12-10T02:58:00Z')), 7); // 23:58 -> 00:05
 });
 
 test('sentido do GTFS escolhido pelas paradas em comum com a Olho Vivo', async () => {

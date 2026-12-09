@@ -66,12 +66,11 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); }
 .leaflet-popup-content { margin: 10px 12px; font: 14px/1.4 system-ui, sans-serif; }
 .leaflet-popup-content b { display: block; }
 .leaflet-popup-content small { color: var(--mute); }
-.onibus {
-  width: 26px; height: 26px; border-radius: 50%;
-  background: var(--acc); color: #fff; border: 2px solid #fff;
-  display: grid; place-items: center; font-size: 13px;
-  box-shadow: 0 1px 4px rgba(0,0,0,.35);
-}
+.onibus { width: 40px; height: 40px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)); }
+.onibus .seta { width: 40px; height: 40px; display: block; transition: transform .4s ease-out; }
+.onibus .seta * { fill: var(--acc); stroke: #fff; stroke-width: 2.5; stroke-linejoin: round; }
+.onibus.sem-rumo .bico { display: none; }
+.eta { font-weight: 600; }
 
 /* Telas maiores: painel compacto à esquerda */
 @media (min-width: 720px) {

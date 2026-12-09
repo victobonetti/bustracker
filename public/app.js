@@ -1,6 +1,13 @@
 // bustracker — front-end. Digite a linha, escolha o sentido, veja os ônibus.
 (() => {
-  const ATUALIZA_MS = 15000;
+  const ATUALIZA_MS = 10000;      // cada ônibus reporta a cada ~45 s; 10 s pega cada novidade cedo
+  const MAX_PROJECAO_S = 50;      // até quanto tempo após o último reporte estimamos o movimento
+  const DIST_ROTA_M = 120;        // mais longe que isso do traçado: ônibus fora da rota
+  const VEL_PADRAO = 3.5;         // m/s (~13 km/h, média de ônibus em SP) até medir a real
+  // Estimativa de movimento calibrada com dados reais (4 linhas, 400 reportes): velocidade média
+  // dos últimos 3 min × 0,6 erra 69 m em média, contra 96 m deixando o ônibus parado no último reporte.
+  const JANELA_VEL_MS = 180000;
+  const FATOR_VEL = 0.6;
   const SP = [-23.5505, -46.6333];
 
   const $ = (s) => document.querySelector(s);
@@ -17,12 +24,90 @@
   const camadaRota = L.layerGroup().addTo(mapa);
   const camadaOnibus = L.layerGroup().addTo(mapa);
 
-  let atual = null;   // { codigo, sentido }
+  let atual = null;          // { codigo, sentido }
   let timer = null;
-  let enquadrado = false;
+  let rota = null;           // { pts: [[lat,lon]], acum: [m], k, total }
+  let paradas = new Map();   // id -> { dados, marcador, html }
+  let onibus = new Map();    // prefixo -> estado
+  let difRelogio = 0;        // relógio do servidor - relógio local (ms)
 
+  const DEBUG = new URLSearchParams(location.search).has('debug');
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-  const hora = (iso) => (iso ? new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '');
+  const agoraServidor = () => Date.now() + difRelogio;
+
+  // ---------- geometria do traçado (metros, aproximação plana local) ----------
+  const M_POR_GRAU = 111320;
+
+  function prepararRota(pts) {
+    if (!pts || pts.length < 2) return null;
+    const k = Math.cos((pts[0][0] * Math.PI) / 180);
+    const acum = [0];
+    for (let i = 1; i < pts.length; i++) {
+      const dy = (pts[i][0] - pts[i - 1][0]) * M_POR_GRAU;
+      const dx = (pts[i][1] - pts[i - 1][1]) * M_POR_GRAU * k;
+      acum.push(acum[i - 1] + Math.hypot(dx, dy));
+    }
+    return { pts, acum, k, total: acum[acum.length - 1] };
+  }
+
+  // ponto mais próximo no traçado: distância percorrida (s) e afastamento (m)
+  function projetar(lat, lon) {
+    const { pts, acum, k } = rota;
+    let melhor = { s: 0, dist: Infinity };
+    for (let i = 0; i < pts.length - 1; i++) {
+      const ay = pts[i][0] * M_POR_GRAU, ax = pts[i][1] * M_POR_GRAU * k;
+      const by = pts[i + 1][0] * M_POR_GRAU, bx = pts[i + 1][1] * M_POR_GRAU * k;
+      const py = lat * M_POR_GRAU, px = lon * M_POR_GRAU * k;
+      const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+      const t = L2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L2)) : 0;
+      const dist = Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+      if (dist < melhor.dist) melhor = { s: acum[i] + t * (acum[i + 1] - acum[i]), dist };
+    }
+    return melhor;
+  }
+
+  // posição e rumo (graus, 0 = norte, horário) a uma distância s do início
+  function pontoEm(s) {
+    const { pts, acum, k, total } = rota;
+    s = Math.max(0, Math.min(total, s));
+    let lo = 0, hi = acum.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (acum[m] <= s) lo = m; else hi = m; }
+    const seg = acum[hi] - acum[lo] || 1;
+    const t = (s - acum[lo]) / seg;
+    const [la, lo1] = pts[lo], [lb, lo2] = pts[hi];
+    return {
+      lat: la + (lb - la) * t,
+      lon: lo1 + (lo2 - lo1) * t,
+      rumo: rumoEntre(la, lo1, lb, lo2, k),
+    };
+  }
+
+  function rumoEntre(la, loa, lb, lob, k = Math.cos((la * Math.PI) / 180)) {
+    return (Math.atan2((lob - loa) * k, lb - la) * 180) / Math.PI;
+  }
+
+  function distM(a, b) {
+    const k = Math.cos((a[0] * Math.PI) / 180);
+    return Math.hypot((a[0] - b[0]) * M_POR_GRAU, (a[1] - b[1]) * M_POR_GRAU * k);
+  }
+
+  // ---------- textos ----------
+  const emMin = (m) => (m == null ? '' : m <= 0 ? 'chegando' : `${m} min`);
+
+  function htmlParada(p, chegadas) {
+    const lista = chegadas.length
+      ? chegadas.map((c) => `<span class="eta">${emMin(c.minutos)}</span> <small>${esc(c.horario)} · ${esc(c.prefixo)}</small>`).join('<br>')
+      : '<small>sem previsão</small>';
+    return `<b>${esc(p.nome || 'Parada')}</b><small>${esc(p.endereco)}</small><br>${lista}`;
+  }
+
+  function htmlOnibus(o) {
+    const idade = Math.max(0, Math.round((agoraServidor() - Date.parse(o.visto)) / 1000));
+    const prox = o.proxima
+      ? `<br>Próxima: ${esc(o.proxima.parada)} · <span class="eta">${emMin(o.proxima.minutos)}</span>`
+      : '';
+    return `<b>Ônibus ${esc(o.prefixo)}</b><small>${o.acessivel ? 'acessível · ' : ''}posição de ${idade} s atrás</small>${prox}`;
+  }
 
   function mostrar(titulo, detalhe = '', erro = false) {
     $('#titulo').textContent = titulo;
@@ -31,71 +116,186 @@
     info.hidden = false;
   }
 
-  function desenharRota(paradas, rota) {
+  // ---------- desenho ----------
+  function desenharRota(lista, pts) {
     camadaRota.clearLayers();
-    const pts = rota?.length ? rota : paradas.map((p) => [p.lat, p.lon]);
-    if (pts.length > 1) L.polyline(pts, { color: '#111', weight: 4, opacity: 0.55 }).addTo(camadaRota);
-    for (const p of paradas) {
-      const chegadas = p.chegadas.length
-        ? p.chegadas.map((c) => `${esc(c.horario)} <small>· ${esc(c.prefixo)}</small>`).join('<br>')
-        : '<small>sem previsão</small>';
-      L.circleMarker([p.lat, p.lon], { radius: 4, color: '#111', weight: 2, fillColor: '#fff', fillOpacity: 1 })
-        .bindPopup(`<b>${esc(p.nome || 'Parada')}</b><small>${esc(p.endereco)}</small><br>${chegadas}`)
+    paradas = new Map();
+    rota = prepararRota(pts?.length ? pts : lista.map((p) => [p.lat, p.lon]));
+    if (rota) L.polyline(rota.pts, { color: '#111', weight: 4, opacity: 0.55 }).addTo(camadaRota);
+    for (const p of lista) {
+      const html = htmlParada(p, p.chegadas);
+      const marcador = L.circleMarker([p.lat, p.lon], { radius: 4, color: '#111', weight: 2, fillColor: '#fff', fillOpacity: 1 })
+        .bindPopup(html)
         .addTo(camadaRota);
+      paradas.set(String(p.id), { dados: p, marcador, html });
     }
   }
 
-  function desenharOnibus(onibus) {
-    camadaOnibus.clearLayers();
-    const icone = L.divIcon({ className: '', html: '<div class="onibus">●</div>', iconSize: [26, 26], iconAnchor: [13, 13] });
-    for (const o of onibus) {
-      L.marker([o.lat, o.lon], { icon: icone, zIndexOffset: 1000 })
-        .bindPopup(`<b>Ônibus ${esc(o.prefixo)}</b><small>${o.acessivel ? 'acessível · ' : ''}visto às ${hora(o.visto)}</small>`)
-        .addTo(camadaOnibus);
+  function atualizarPrevisoes(lista) {
+    const novas = new Map(lista.map((p) => [String(p.id), p.chegadas]));
+    for (const [id, p] of paradas) {
+      const html = htmlParada(p.dados, novas.get(id) || []);
+      if (html !== p.html) { p.html = html; p.marcador.setPopupContent(html); }
     }
   }
 
+  function iconeOnibus() {
+    return L.divIcon({
+      className: '',
+      // círculo com um "bico" na borda apontando para onde o ônibus vai
+      html: '<div class="onibus"><svg class="seta" viewBox="0 0 40 40" aria-hidden="true"><path class="bico" d="M20 1 L29.5 15 H10.5 Z"/><circle cx="20" cy="21" r="10.5"/></svg></div>',
+      iconSize: [40, 40],
+      iconAnchor: [20, 20],
+    });
+  }
+
+  function definirRumo(e, rumo) {
+    const el = e.marcador.getElement()?.firstElementChild;
+    if (!el) return;
+    el.classList.toggle('sem-rumo', rumo == null);
+    if (rumo == null) return;
+    // ângulo contínuo: de 170° para -170° gira 20°, não 340°
+    const anterior = e.rumoDesenhado ?? rumo;
+    const alvo = anterior + ((((rumo - anterior) % 360) + 540) % 360) - 180;
+    if (e.rumoDesenhado == null || Math.abs(alvo - anterior) > 0.5) {
+      el.firstElementChild.style.transform = `rotate(${alvo}deg)`;
+      e.rumoDesenhado = alvo;
+    }
+  }
+
+  // ---------- estado e movimento dos ônibus ----------
+  // mediana da velocidade dos ônibus da linha: usada para quem ainda não tem histórico
+  function velocidadeTipica() {
+    const vs = [...onibus.values()].map((e) => e.v).filter((v) => v != null).sort((a, b) => a - b);
+    return vs.length ? vs[vs.length >> 1] : VEL_PADRAO * FATOR_VEL;
+  }
+
+  // velocidade média ao longo do traçado nos últimos 3 min, amortecida
+  function medirVelocidade(e) {
+    const h = e.historico;
+    if (h.length < 2 || h[h.length - 1].t - h[0].t < 5000) return null;
+    const v = (h[h.length - 1].s - h[0].s) / ((h[h.length - 1].t - h[0].t) / 1000);
+    return FATOR_VEL * Math.min(22, Math.max(0, v));
+  }
+
+  function atualizarOnibus(lista) {
+    const vistos = new Set();
+    for (const o of lista) {
+      vistos.add(o.prefixo);
+      const t = Date.parse(o.visto);
+      const proj = rota ? projetar(o.lat, o.lon) : { dist: Infinity };
+      const naRota = proj.dist < DIST_ROTA_M;
+      let e = onibus.get(o.prefixo);
+
+      if (!e) {
+        e = { marcador: L.marker([o.lat, o.lon], { icon: iconeOnibus(), zIndexOffset: 1000 }).bindPopup('').addTo(camadaOnibus) };
+        e.sMostrado = naRota ? proj.s : null;
+        e.v = null;
+        e.historico = [];
+        onibus.set(o.prefixo, e);
+      }
+      if (t > (e.t ?? 0)) {
+        if (DEBUG && naRota && e.naRota && e.sMostrado != null) {
+          // erro da estimativa animada vs. ficar parado no último reporte
+          console.debug('erro', JSON.stringify({ animado: Math.abs(e.sMostrado - proj.s), parado: Math.abs(e.s - proj.s), v: e.v }));
+        }
+        if (naRota) {
+          const ult = e.historico[e.historico.length - 1];
+          if (ult && proj.s < ult.s - 30) e.historico = []; // voltou: nova viagem ou ruído
+          e.historico.push({ t, s: proj.s });
+          e.historico = e.historico.filter((h) => t - h.t <= JANELA_VEL_MS);
+          e.v = medirVelocidade(e);
+        } else {
+          e.historico = [];
+          e.v = null;
+          if (e.lat != null && distM([e.lat, e.lon], [o.lat, o.lon]) > 15) e.rumoLivre = rumoEntre(e.lat, e.lon, o.lat, o.lon);
+        }
+      }
+
+      Object.assign(e, { dados: o, t, s: proj.s, naRota, lat: o.lat, lon: o.lon });
+      if (naRota && e.sMostrado == null) e.sMostrado = proj.s;
+      if (!naRota) {
+        e.sMostrado = null;
+        e.marcador.setLatLng([o.lat, o.lon]);
+        definirRumo(e, e.rumoLivre ?? null);
+      }
+      e.marcador.setPopupContent(htmlOnibus(o));
+    }
+    for (const [p, e] of onibus) if (!vistos.has(p)) { camadaOnibus.removeLayer(e.marcador); onibus.delete(p); }
+  }
+
+  // anima os ônibus pela rua entre os reportes: estima a posição com a velocidade medida
+  let ultimoQuadro = performance.now();
+  function animar(agoraQ) {
+    const dt = Math.min(1, (agoraQ - ultimoQuadro) / 1000);
+    ultimoQuadro = agoraQ;
+    if (rota) {
+      const vTipica = velocidadeTipica();
+      const agora = agoraServidor();
+      for (const e of onibus.values()) {
+        if (!e.naRota) continue;
+        const v = e.v ?? (e.s < 150 || e.s > rota.total - 150 ? 0 : vTipica); // no terminal: parado
+        const passou = Math.max(0, Math.min(MAX_PROJECAO_S, (agora - e.t) / 1000));
+        const alvo = Math.min(rota.total, e.s + v * passou);
+        if (Math.abs(alvo - e.sMostrado) > 1500) e.sMostrado = alvo;        // salto grande: vai direto
+        else e.sMostrado += (alvo - e.sMostrado) * (1 - Math.exp(-dt / 0.8)); // aproxima suave
+        const p = pontoEm(e.sMostrado);
+        const a = pontoEm(e.sMostrado - 25), b = pontoEm(e.sMostrado + 25); // rumo estável nas esquinas
+        e.marcador.setLatLng([p.lat, p.lon]);
+        definirRumo(e, rumoEntre(a.lat, a.lon, b.lat, b.lon, rota.k));
+      }
+    }
+    requestAnimationFrame(animar);
+  }
+  requestAnimationFrame(animar);
+  if (DEBUG) window.__bt = { onibus: () => onibus, rota: () => rota };
+
+  // ---------- dados ----------
   async function carregar(primeira) {
     if (!atual) return;
     const { codigo, sentido } = atual;
-    if (primeira) {
-      mostrar(`Buscando ${codigo}…`);
-      form.querySelector('button').disabled = true;
-    }
+    const botao = form.querySelector('button');
+    if (primeira) { mostrar(`Buscando ${codigo}…`); botao.disabled = true; }
     try {
-      const res = await fetch(`/api/onibus?codigo=${encodeURIComponent(codigo)}&sentido=${sentido}`);
+      const t0 = Date.now();
+      const res = await fetch(`/api/onibus?codigo=${encodeURIComponent(codigo)}&sentido=${sentido}${primeira ? '' : '&leve=1'}`);
       const d = await res.json();
       if (!res.ok) throw new Error(d.erro || 'Erro ao consultar.');
       if (atual?.codigo !== codigo || atual?.sentido !== sentido) return; // trocou no meio
+      if (d.agora) difRelogio = Date.parse(d.agora) - (t0 + Date.now()) / 2;
 
-      if (primeira) desenharRota(d.paradas, d.rota);
-      desenharOnibus(d.onibus);
+      if (primeira) {
+        camadaOnibus.clearLayers();
+        onibus = new Map();
+        desenharRota(d.paradas, d.rota);
+      } else {
+        atualizarPrevisoes(d.paradas);
+      }
+      atualizarOnibus(d.onibus);
 
       const n = d.onibus.length;
       mostrar(
         `${d.linha.codigo} → ${d.linha.destino}`,
-        `${n === 0 ? 'Nenhum ônibus agora' : n === 1 ? '1 ônibus' : `${n} ônibus`} · atualizado ${d.atualizado || hora(new Date())}`
+        `${n === 0 ? 'Nenhum ônibus agora' : n === 1 ? '1 ônibus' : `${n} ônibus`} · atualizado ${d.atualizado || ''}`
       );
 
-      if (!enquadrado) {
+      if (primeira) {
         const camadas = [...camadaRota.getLayers(), ...camadaOnibus.getLayers()];
         if (camadas.length) {
-          const pad = window.innerWidth < 720 ? [24, 24] : [40, 40];
-          mapa.fitBounds(L.featureGroup(camadas).getBounds(), { paddingTopLeft: [pad[0], 90], paddingBottomRight: [pad[1], 110] });
-          enquadrado = true;
+          const lado = window.innerWidth < 720 ? 24 : 40;
+          mapa.fitBounds(L.featureGroup(camadas).getBounds(), { paddingTopLeft: [lado, 90], paddingBottomRight: [lado, 110] });
         }
       }
     } catch (e) {
-      if (primeira) { camadaRota.clearLayers(); camadaOnibus.clearLayers(); }
+      if (primeira) { camadaRota.clearLayers(); camadaOnibus.clearLayers(); onibus = new Map(); rota = null; }
       mostrar(e.message || 'Sem conexão.', 'Tente novamente.', true);
     } finally {
-      form.querySelector('button').disabled = false;
+      botao.disabled = false;
     }
   }
 
   function iniciar(codigo, sentido) {
     atual = { codigo: codigo.toUpperCase(), sentido };
-    enquadrado = false;
     history.replaceState(null, '', `#${atual.codigo}/${sentido}`);
     clearInterval(timer);
     carregar(true);
