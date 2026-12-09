@@ -102,7 +102,7 @@ test('sessão expirada em silêncio (false) → reautentica e repete', async () 
 });
 
 test('ordena paradas embaralhadas no trajeto', async () => {
-  const { ordenarParadas } = await import('../server.js');
+  const { ordenarParadas } = await import('../lib/onibus.js');
   const reta = Array.from({ length: 12 }, (_, i) => ({ id: i, lat: -23.5, lon: -46.70 + i * 0.005 }));
   const embaralhada = [5, 0, 9, 2, 11, 7, 1, 4, 10, 3, 8, 6].map((i) => reta[i]);
   const ids = ordenarParadas(embaralhada).map((p) => p.id);
@@ -118,7 +118,7 @@ test('linha fora do GTFS usa as paradas da Olho Vivo, em ordem', async () => {
 });
 
 test('sentido do GTFS escolhido pelas paradas em comum com a Olho Vivo', async () => {
-  const { sentidoGtfs } = await import('../server.js');
+  const { sentidoGtfs } = await import('../lib/onibus.js');
   const sentidos = [{ destino: 'Centro', paradas: ['1', '2'] }, { destino: 'Bairro', paradas: ['3', '4'] }];
   // paradas em comum vencem o nome do destino
   assert.equal(sentidoGtfs(sentidos, 'CENTRO', 1, new Set(['3', '4'])).destino, 'Bairro');

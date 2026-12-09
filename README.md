@@ -39,12 +39,20 @@ npm run gtfs -- /tmp/gtfs
 
 ## Deploy
 
-### Render (grátis)
-1. Suba este repositório no GitHub.
-2. No Render: **New + → Blueprint** → selecione o repositório (usa o `render.yaml`).
-3. Preencha `SPTRANS_TOKEN` quando pedir. Pronto.
+### Vercel (recomendado, grátis)
+Conectada ao GitHub: cada push publica sozinho. Não "dorme" e roda em São Paulo (`gru1`).
 
-> No plano free o serviço "dorme" sem uso; a primeira consulta depois disso leva ~30 s.
+1. Entre em <https://vercel.com> com **Continue with GitHub**.
+2. **Add New… → Project** → importe `bustracker`. Não mude nada: o `vercel.json` já configura tudo.
+3. Em **Environment Variables**, adicione `SPTRANS_TOKEN` com a sua chave.
+4. **Deploy**. O app fica em `https://bustracker-<algo>.vercel.app`.
+
+Como funciona lá: `public/` vira o site estático e `api/onibus.js` vira a função que consulta a Olho Vivo
+(com `data/linhas.json` incluído).
+
+### Render
+**New + → Blueprint** → selecione o repositório (usa o `render.yaml`) e preencha `SPTRANS_TOKEN`.
+No plano free o serviço "dorme" sem uso; a primeira consulta depois disso leva ~30 s.
 
 ### Docker (Fly.io, Railway, Cloud Run, VPS…)
 ```bash
@@ -55,5 +63,7 @@ docker build -t bustracker .
 docker run -p 3000:3000 -e SPTRANS_TOKEN=seu_token bustracker
 ```
 
-Qualquer plataforma que rode Docker ou Node funciona: só defina `SPTRANS_TOKEN` (e `PORT`, se a plataforma exigir).
 Health check: `GET /healthz`.
+
+> GitHub Pages sozinho não serve: a Olho Vivo não aceita chamadas do navegador (sem CORS, cookie `SameSite=Lax`)
+> e o token precisa ficar no servidor.

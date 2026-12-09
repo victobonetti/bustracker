@@ -34,7 +34,7 @@ Fora do escopo: contas de usuário, favoritos, planejamento de viagem, outras ci
 | RNF05 | O servidor faz a autenticação (cookie) e **reautentica sozinho** quando a sessão expira. |
 | RNF06 | Zero dependências de runtime (Node ≥ 20.12); front-end sem build (HTML/CSS/JS + Leaflet via CDN com SRI). |
 | RNF07 | Instalável na tela inicial (manifest PWA). |
-| RNF08 | Pronto para deploy: `Dockerfile`, `render.yaml`, endpoint de saúde `/healthz`, porta via `PORT`. |
+| RNF08 | Pronto para deploy: Vercel (`vercel.json`, função `api/onibus.js`, região São Paulo), `Dockerfile`, `render.yaml`, `/healthz`, porta via `PORT`. |
 | RNF09 | Validação de entrada no servidor e proteção contra *path traversal* nos arquivos estáticos. |
 | RNF10 | Testes automatizados com uma API Olho Vivo falsa (`npm test`), sem rede nem token. |
 | RNF11 | Dados estáticos (traçados e paradas) pré-processados do GTFS em `data/linhas.json` (~3,7 MB, carregado uma vez na memória); atualização com `npm run gtfs`. |
@@ -42,8 +42,9 @@ Fora do escopo: contas de usuário, favoritos, planejamento de viagem, outras ci
 ## Arquitetura
 
 ```
-Navegador (public/)  ──GET /api/onibus?codigo=8000-10&sentido=1──▶  server.js  ──▶  API Olho Vivo v2.1
-      Leaflet + OSM                                                (proxy + token)
+Navegador (public/)  ──GET /api/onibus?codigo=8000-10&sentido=1──▶  lib/onibus.js  ──▶  API Olho Vivo v2.1
+      Leaflet + OSM                                      (proxy + token + GTFS)
+                                      servido por server.js (local/Docker) ou api/onibus.js (Vercel)
 ```
 
 A API Olho Vivo não aceita CORS e exige cookie de sessão, por isso o servidor intermediário é obrigatório.
