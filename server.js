@@ -52,7 +52,49 @@ async function buscarLinha(codigo, sentido) {
   const linhas = await ov(`/Linha/BuscarLinhaSentido?termosBusca=${encodeURIComponent(termo)}&sentido=${sentido}`);
   if (!Array.isArray(linhas) || linhas.length === 0) return null;
   const exata = linhas.find((l) => `${l.lt}-${l.tl}`.toUpperCase() === termo);
-  return exata || linhas.find((l) => String(l.lt).toUpperCase() === termo) || linhas[0];
+  if (exata) return exata;
+  // só o número (ex.: "8000"): prefere a linha base (-10)
+  const mesmoNumero = linhas.filter((l) => String(l.lt).toUpperCase() === termo);
+  return mesmoNumero.find((l) => l.tl === 10) || mesmoNumero[0] || linhas[0];
+}
+
+// A Olho Vivo devolve as paradas fora de ordem. Reconstrói o trajeto:
+// começa numa ponta, vai sempre para a parada mais próxima e desfaz cruzamentos (2-opt).
+export function ordenarParadas(paradas) {
+  const n = paradas.length;
+  if (n < 3) return paradas;
+  const k = Math.cos((paradas[0].lat * Math.PI) / 180);
+  const d = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * k);
+
+  // ponta: parada mais distante de qualquer outra (extremo do trajeto)
+  let inicio = paradas[0];
+  for (let i = 0; i < 2; i++) inicio = paradas.reduce((m, p) => (d(inicio, p) > d(inicio, m) ? p : m));
+
+  const restantes = new Set(paradas);
+  const rota = [inicio];
+  restantes.delete(inicio);
+  while (restantes.size) {
+    const ult = rota[rota.length - 1];
+    let prox = null;
+    for (const p of restantes) if (!prox || d(ult, p) < d(ult, prox)) prox = p;
+    rota.push(prox);
+    restantes.delete(prox);
+  }
+
+  for (let melhorou = true, voltas = 0; melhorou && voltas < 50; voltas++) {
+    melhorou = false;
+    for (let i = 0; i < n - 2; i++) {
+      for (let j = i + 2; j < n; j++) {
+        const antes = d(rota[i], rota[i + 1]) + (j + 1 < n ? d(rota[j], rota[j + 1]) : 0);
+        const depois = d(rota[i], rota[j]) + (j + 1 < n ? d(rota[i + 1], rota[j + 1]) : 0);
+        if (depois + 1e-12 < antes) {
+          rota.splice(i + 1, j - i, ...rota.slice(i + 1, j + 1).reverse());
+          melhorou = true;
+        }
+      }
+    }
+  }
+  return rota;
 }
 
 export async function consultar(codigo, sentido) {
@@ -85,14 +127,14 @@ export async function consultar(codigo, sentido) {
       lon: v.px,
       visto: v.ta,
     })),
-    paradas: (Array.isArray(paradas) ? paradas : []).map((p) => ({
+    paradas: ordenarParadas((Array.isArray(paradas) ? paradas : []).map((p) => ({
       id: p.cp,
       nome: p.np,
       endereco: p.ed,
       lat: p.py,
       lon: p.px,
       chegadas: (prev.get(p.cp) || []).slice(0, 3).map((v) => ({ prefixo: v.p, horario: v.t })),
-    })),
+    }))),
   };
 }
 

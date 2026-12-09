@@ -75,3 +75,12 @@ test('sessão expirada em silêncio (false) → reautentica e repete', async () 
   assert.equal((await r.json()).onibus.length, 1);
   assert.equal(logins, antes + 1);
 });
+
+test('ordena paradas embaralhadas no trajeto', async () => {
+  const { ordenarParadas } = await import('../server.js');
+  const reta = Array.from({ length: 12 }, (_, i) => ({ id: i, lat: -23.5, lon: -46.70 + i * 0.005 }));
+  const embaralhada = [5, 0, 9, 2, 11, 7, 1, 4, 10, 3, 8, 6].map((i) => reta[i]);
+  const ids = ordenarParadas(embaralhada).map((p) => p.id);
+  const esperado = reta.map((p) => p.id);
+  assert.ok(String(ids) === String(esperado) || String(ids) === String([...esperado].reverse()), ids.join());
+});
